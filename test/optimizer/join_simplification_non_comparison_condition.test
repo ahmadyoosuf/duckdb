@@ -1,0 +1,55 @@
+# name: test/optimizer/join_simplification_non_comparison_condition.test
+# description: A LEFT JOIN is not rewritten to an ANTI JOIN when a non-comparison join condition above it reads its right side
+# group: [optimizer]
+
+statement ok
+CREATE TABLE l AS FROM (VALUES (1), (2), (3)) t(id);
+
+statement ok
+CREATE TABLE r AS FROM (VALUES (1, 10)) t(id, val);
+
+statement ok
+CREATE TABLE m AS FROM (VALUES (1, 1), (2, 2), (3, 3)) t(id, flag);
+
+# issue 27652: with and without a NULL in r.val
+loop i 0 2
+
+query I
+SELECT l.id FROM l LEFT JOIN r ON l.id = r.id JOIN m ON l.id = m.id AND (r.val IS NULL OR m.flag = 1) WHERE r.id IS NULL ORDER BY 1;
+----
+2
+3
+
+# issue 30321
+query I
+SELECT l.id FROM l LEFT JOIN r ON l.id = r.id JOIN m ON l.id = m.id AND (r.val IS NOT NULL OR m.flag = 1) WHERE r.id IS NULL;
+----
+
+query I
+SELECT l.id FROM l LEFT JOIN r ON l.id = r.id JOIN m ON l.id = m.id AND coalesce(r.val, m.flag) = 2 WHERE r.id IS NULL;
+----
+2
+
+query I
+SELECT l.id FROM l LEFT JOIN r ON l.id = r.id SEMI JOIN m ON l.id = m.id AND (r.val IS NULL OR m.flag = 1) WHERE r.id IS NULL ORDER BY 1;
+----
+2
+3
+
+# the upper LEFT JOIN is simplified to an INNER JOIN first
+query I
+SELECT l.id FROM l LEFT JOIN r ON l.id = r.id LEFT JOIN m ON l.id = m.id AND (r.val IS NULL OR m.flag = 1) WHERE r.id IS NULL AND m.id IS NOT NULL ORDER BY 1;
+----
+2
+3
+
+statement ok
+INSERT INTO r VALUES (1, NULL);
+
+endloop
+
+# the rewrite still happens when the condition does not read the right side
+query II
+EXPLAIN SELECT l.id FROM l LEFT JOIN r ON l.id = r.id JOIN m ON l.id = m.id AND (l.id = 3 OR m.flag = 2) WHERE r.id IS NULL;
+----
+physical_plan	<REGEX>:.*ANTI.*

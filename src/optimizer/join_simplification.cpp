@@ -418,10 +418,10 @@ void JoinSimplification::VisitComparisonJoin(LogicalComparisonJoin &join, unique
 
 void JoinSimplification::VisitInnerOrSemiJoin(LogicalComparisonJoin &join, LogicalOperator &op) {
 	for (const auto &condition : join.conditions) {
+		AddRequiredColumns(condition);
 		if (!condition.IsComparison()) {
 			continue;
 		}
-		AddRequiredColumns(condition);
 		if (!FiltersNulls(condition.GetComparisonType())) {
 			continue;
 		}
